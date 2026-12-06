@@ -123,13 +123,6 @@ _PREALIGN_MAINS = sorted({e[0] for e in _PREALIGN_ENTRIES})
 
 
 # --------------------------------------------------------------- helpers --
-def _get(state, path):
-    node = state
-    for key in path.split("."):
-        node = node[key]
-    return node
-
-
 def _put(state, path, value):
     keys = path.split(".")
     node = state
