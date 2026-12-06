@@ -24,6 +24,8 @@ import math
 
 _MIN_SPAN_M = 1.0
 _PAD_FRACTION = 0.08
+# Coordinates beyond this (100 km) are treated as not drawable
+_MAX_COORD_M = 1e5
 
 
 def _r(v):
@@ -87,6 +89,11 @@ def layout_plot(indices, depth_m, lateral_m, rotation_deg, reversed_flags,
         groups.setdefault(key, []).append(sub["index"])
     labels = [{"x": _r(x), "y": _r(y), "text": _label_text(idx)} for (x, y), idx in groups.items()]
 
+    # A plan view of absurd coordinates (a typed 1e16 m, inf, NaN) can't be
+    # drawn: the span rounds away to 0 and both drawers would divide by it.
+    # Draw an empty plot instead.
+    if not all(math.isfinite(v) and abs(v) <= _MAX_COORD_M for v in xs + ys):
+        subs, labels, xs, ys = [], [], [], []
     if not xs:
         xs, ys = [0.0], [0.0]
     bounds = {}

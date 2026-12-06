@@ -89,6 +89,11 @@ def build_cases():
     # --- Physical layouts -------------------------------------------------
     add(case("physical_arc_layout_tutorial", "physical_arc_layout", 10, 7.29, 70))
     add(case("physical_arc_chord_spacing", "physical_arc_chord_spacing", 8, 7.29, 70))
+    tri = [[0.0, 0.0, 0.0], [0.5, 1.2, 0.0], [-1.0, 3.0, 0.0]]
+    add(case("max_adjacent_chord_3", "max_adjacent_chord", tri))
+    add(case("max_adjacent_chord_1", "max_adjacent_chord", [[0.0, 0.0, 0.0]]))
+    add(case("layout_span_3", "layout_span_m", tri))
+    add(case("layout_span_1", "layout_span_m", [[0.0, 0.0, 0.0]]))
     for ratio in (1.0, 0.6, 1.5):
         add(case(f"physical_ellipse_layout_r{ratio}", "physical_ellipse_layout", 8, 6.0, 180, ratio))
     add(case("physical_virtual_source", "physical_virtual_source_m", 5.0, 1.2))

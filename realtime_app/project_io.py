@@ -57,6 +57,18 @@ def _clamp(value, lo, hi, default):
     return value, None
 
 
+# Makeup gain is a difference of two Group levels (-40..+18 dB).
+MAKEUP_RANGE_DB = 58.0
+
+
+def _whole_number(value):
+    """int(value) that also refuses NaN / Infinity (OverflowError) and reads
+    a float like 6.0; raises TypeError/ValueError/OverflowError otherwise."""
+    if isinstance(value, bool):
+        raise TypeError("not a number")
+    return int(round(float(value)))
+
+
 def _clamp_warning(label, problem, value):
     """Human-readable warning for _clamp's `problem`, or None."""
     if problem == "clamped":
@@ -219,8 +231,8 @@ def apply_project_dict(app, data: dict) -> list[str]:
 
     file_count = None  # the file's own count, once it's known to be a valid int
     try:
-        raw_count = int(array.get("count", app.count.get()))
-    except (TypeError, ValueError):
+        raw_count = _whole_number(array.get("count", app.count.get()))
+    except (TypeError, ValueError, OverflowError):
         warnings.append("Invalid sub count -- kept current value.")
     else:
         from sad_realtime_osc import MAX_SUBS_SPATIAL
@@ -336,30 +348,30 @@ def apply_project_dict(app, data: dict) -> list[str]:
 
     group = section("group")
     if "delay_ms" in group:
-        try:
-            app.group_delay.set(float(group["delay_ms"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid group delay -- kept current value.")
+        value, problem = _clamp(group["delay_ms"], 0.0, 1000.0, app.group_delay.get())
+        app.group_delay.set(value)
+        if problem:
+            warnings.append(_clamp_warning("Group delay", problem, value))
     app.group_polarity.set("Inverted" if group.get("inverted") else "Normal")
     if "level_db" in group:
         value, problem = _clamp(group["level_db"], -40.0, 18.0, app.group_level.get())
         app.group_level.set(value)
         if problem:
             warnings.append(_clamp_warning("Group level", problem, value))
-    try:
-        app.makeup_contribution_db = float(group.get("makeup_db", 0.0))
-    except (TypeError, ValueError):
-        app.makeup_contribution_db = 0.0
+    value, problem = _clamp(group.get("makeup_db", 0.0), -MAKEUP_RANGE_DB, MAKEUP_RANGE_DB, 0.0)
+    app.makeup_contribution_db = value
+    if problem:
+        warnings.append(_clamp_warning("Makeup gain", problem, value))
     app._makeup_group_level = app.group_level.get()
     if hasattr(app, "makeup_note_var"):
         app._update_makeup_note()
 
     prealign = group.get("prealign") if isinstance(group.get("prealign"), dict) else {}
     app.prealign_active = bool(prealign.get("active", False))
-    try:
-        app.prealign_contribution_ms = float(prealign.get("contribution_ms", 0.0))
-    except (TypeError, ValueError):
-        app.prealign_contribution_ms = 0.0
+    value, problem = _clamp(prealign.get("contribution_ms", 0.0), -1000.0, 1000.0, 0.0)
+    app.prealign_contribution_ms = value
+    if problem:
+        warnings.append(_clamp_warning("Pre-alignment delay", problem, value))
     main_system = prealign.get("main_system", "")
     sub_system = prealign.get("sub_system", "")
     if not isinstance(main_system, str):
@@ -395,43 +407,33 @@ def apply_project_dict(app, data: dict) -> list[str]:
         app.prealign_note_var.set("")
 
     sub_box = section("sub_box")
-    if "width_m" in sub_box:
-        try:
-            app.box_width.set(float(sub_box["width_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid sub box width -- kept current value.")
-    if "depth_m" in sub_box:
-        try:
-            app.box_depth.set(float(sub_box["depth_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid sub box depth -- kept current value.")
-    if "gap_m" in sub_box:
-        try:
-            app.cabinet_gap.set(float(sub_box["gap_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid cabinet gap -- kept current value.")
+    for var, key, label in ((app.box_width, "width_m", "Sub box width"),
+                            (app.box_depth, "depth_m", "Sub box depth"),
+                            (app.cabinet_gap, "gap_m", "Cabinet gap")):
+        if key in sub_box:
+            value, problem = _clamp(sub_box[key], 0.0, 100000.0, var.get())
+            var.set(value)
+            if problem:
+                warnings.append(_clamp_warning(label, problem, value))
     profile = sub_box.get("profile", "")
     app.sub_profile.set(profile if profile in app.sub_profiles else CUSTOM_PROFILE)
     ac = sub_box.get("acoustic_center") if isinstance(sub_box.get("acoustic_center"), dict) else {}
     if "enabled" in ac:
         app.acoustic_center_enabled.set(bool(ac["enabled"]))
     if "offset_m" in ac:
-        try:
-            app.acoustic_center_offset.set(float(ac["offset_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid acoustic centre offset -- kept current value.")
+        value, problem = _clamp(ac["offset_m"], 0.0, 100000.0, app.acoustic_center_offset.get())
+        app.acoustic_center_offset.set(value)
+        if problem:
+            warnings.append(_clamp_warning("Acoustic centre offset", problem, value))
 
     venue = section("venue")
-    if "length_m" in venue:
-        try:
-            app.venue_length.set(float(venue["length_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid venue length -- kept current value.")
-    if "width_m" in venue:
-        try:
-            app.venue_width.set(float(venue["width_m"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid venue width -- kept current value.")
+    for var, key, label in ((app.venue_length, "length_m", "Venue length"),
+                            (app.venue_width, "width_m", "Venue width")):
+        if key in venue:
+            value, problem = _clamp(venue[key], 0.0, 100000.0, var.get())
+            var.set(value)
+            if problem:
+                warnings.append(_clamp_warning(label, problem, value))
 
     bandwidth = section("bandwidth")
     if "freq_high_hz" in bandwidth:
@@ -441,16 +443,16 @@ def apply_project_dict(app, data: dict) -> list[str]:
             warnings.append(_clamp_warning("Sub bandwidth high frequency", problem, value))
 
     align = section("alignment_wizard")
-    for var, key in (
-        (app.align_mains_distance, "mains_distance_m"),
-        (app.align_mains_delay, "mains_delay_ms"),
-        (app.align_sub_distance, "sub_distance_m"),
+    for var, key, lo in (
+        (app.align_mains_distance, "mains_distance_m", 0.0),
+        (app.align_mains_delay, "mains_delay_ms", -100000.0),
+        (app.align_sub_distance, "sub_distance_m", 0.0),
     ):
         if key in align:
-            try:
-                var.set(float(align[key]))
-            except (TypeError, ValueError):
-                warnings.append(f"Invalid alignment wizard '{key}' -- kept current value.")
+            value, problem = _clamp(align[key], lo, 100000.0, var.get())
+            var.set(value)
+            if problem:
+                warnings.append(_clamp_warning(f"Alignment wizard '{key}'", problem, value))
 
     bounce = section("floor_bounce")
     for var, key in (
@@ -468,10 +470,10 @@ def apply_project_dict(app, data: dict) -> list[str]:
     if "host" in osc:
         app.osc_host.set(str(osc["host"]))
     if "port" in osc:
-        try:
-            app.osc_port.set(int(osc["port"]))
-        except (TypeError, ValueError):
-            warnings.append("Invalid OSC port -- kept current value.")
+        value, problem = _clamp(osc["port"], 1, 65535, app.osc_port.get())
+        app.osc_port.set(int(value))
+        if problem:
+            warnings.append(_clamp_warning("OSC port", problem, int(value)))
     if "prefix" in osc:
         app.osc_prefix.set(str(osc["prefix"]))
     # Live send is deliberately never restored from a file -- a loaded

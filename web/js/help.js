@@ -87,7 +87,7 @@ export const HELP = {
     "Live gain taper, always following each sub's Gain trim -- 0 dB at the window's peak, fading to -max atten at its " +
     "minimum, shaped by the chosen window (11 sidelobe-control windows; Uniform or 0 dB max atten = flat, no taper). " +
     "For the two Arc Hybrid topologies, the taper is computed across columns, not individual subs -- both the front " +
-    "and rear sub in a column get that column's trim. For Arc / Broadside Steering and the Arc Hybrids, the peak " +
+    "and rear sub in a column get that column's trim. For Arc / Broadside Steering, Progressive Arc and the Arc Hybrids, the peak " +
     "follows the Steer angle instead of always sitting at the array's physical centre -- 0° Steer keeps it centred. " +
     "Flat Top is a known exception to \"monotonic taper\" — it's an amplitude-accuracy window with a small ripple near " +
     "the edges by design, so it can dip slightly past -max atten there; that's correct for Flat Top, not a bug. " +
@@ -119,7 +119,8 @@ export const HELP = {
 
   bandwidth:
     "Optimum spacing = fraction of a wavelength at the top of the passband (¼λ for End-Fire/Gradient, ½λ for Arc / " +
-    "Broadside Steering and the two Arc Hybrids, applied to their column spacing) — the S.A.D. rule of thumb.",
+    "Broadside Steering and the two Arc Hybrids, applied to their column spacing, and for Progressive Arc, applied to " +
+    "its centre gap) — the S.A.D. rule of thumb.",
 
   row_optimum:
     "Optimum Row spacing for the two Arc Hybrids -- always ¼ wavelength at the same High (Hz) above, the " +
@@ -131,7 +132,8 @@ export const HELP = {
     "keeping a spurious lobe out of visible space, evaluated at High (Hz) and the array's current Steer angle -- a " +
     "rigorous, steer-dependent check alongside the ½λ rule of thumb above, which is a comb-filtering guideline that " +
     "doesn't account for Steer at all. Loosest (a full wavelength) at Steer = 0°, tightening smoothly to ½λ at ±90°. " +
-    "Only accounts for Steer, not the additional local curvature of a wide Arc angle itself.",
+    "Only accounts for Steer, not the additional local curvature of a wide Arc angle itself. Progressive Arc is " +
+    "checked at its widest (edge) gap.",
 
   info:
     "array 1λ = frequency whose wavelength equals the array length (directivity onset). spk dist NNN° = frequency at " +

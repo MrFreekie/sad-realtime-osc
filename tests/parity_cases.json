@@ -2592,6 +2592,86 @@
    "expected": 1.270730729260856
   },
   {
+   "id": "max_adjacent_chord_3",
+   "fn": "max_adjacent_chord",
+   "args": [
+    [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.5,
+      1.2,
+      0.0
+     ],
+     [
+      -1.0,
+      3.0,
+      0.0
+     ]
+    ]
+   ],
+   "kwargs": {},
+   "expected": 2.3430749027719964
+  },
+  {
+   "id": "max_adjacent_chord_1",
+   "fn": "max_adjacent_chord",
+   "args": [
+    [
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   ],
+   "kwargs": {},
+   "expected": null
+  },
+  {
+   "id": "layout_span_3",
+   "fn": "layout_span_m",
+   "args": [
+    [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.5,
+      1.2,
+      0.0
+     ],
+     [
+      -1.0,
+      3.0,
+      0.0
+     ]
+    ]
+   ],
+   "kwargs": {},
+   "expected": 3.1622776601683795
+  },
+  {
+   "id": "layout_span_1",
+   "fn": "layout_span_m",
+   "args": [
+    [
+     [
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   ],
+   "kwargs": {},
+   "expected": 0.0
+  },
+  {
    "id": "physical_ellipse_layout_r1.0",
    "fn": "physical_ellipse_layout",
    "args": [

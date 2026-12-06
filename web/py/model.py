@@ -148,6 +148,12 @@ def _num(value):
     return value + 0.0
 
 
+def _fmt(value, decimals):
+    """Fixed-decimal readout that never shows "-0.00" for a value that
+    rounds to zero (sad_realtime_osc._fmt)."""
+    return f"{round(value, decimals) + 0.0:.{decimals}f}"
+
+
 def _rows_for(topo, count):
     return count * (2 if (topo == GRADIENT or topo in HYBRIDS) else 1)
 
@@ -520,7 +526,8 @@ def apply_action(state, action):
     elif kind == "prealign_clear":  # _clear_prealign_delay
         pre = state["group"]["prealign"]
         if pre["active"]:
-            state["group"]["delay_ms"] = round(state["group"]["delay_ms"] - pre["contribution_ms"], 4)
+            # Never below 0 (sad_realtime_osc._clear_prealign_delay)
+            state["group"]["delay_ms"] = max(0.0, round(state["group"]["delay_ms"] - pre["contribution_ms"], 4))
             pre.update(active=False, contribution_ms=0.0, main_system="", sub_system="")
             _set_prealign_note(state)
 
@@ -700,7 +707,7 @@ def _bounce_text(state):
     except ValueError:
         return "null: -"
     if r.null_hz is None:
-        return "null: none (source and mic both at floor level -- no separate reflection path)"
+        return "null: none (source or mic at floor level -- the reflection arrives with the direct sound, no comb)"
     return (f"null: {r.null_hz:.1f} Hz  (peak {r.peak_hz:.1f} Hz, "
             f"path diff {r.path_diff_m:.3f} m, bounce {r.bounce_level_db:.1f} dB down)")
 
@@ -738,16 +745,22 @@ def _info_view(state):
     topo, n, spacing = arr["topology"], arr["count"], arr["spacing_m"]
     c = speed(state)
     is_gradient = topo == GRADIENT
+    spk_dist = spacing
     if topo == PROGRESSIVE:
         pos = am.progressive_line_positions(n, spacing, arr["progression_ratio"])
         length = max(pos) - min(pos) if pos else 0.0
+    elif topo in (PHYSICAL, MANUAL):
+        # Spacing is hidden for these: measure the real layout instead.
+        layout = physical_layout(state)
+        length = am.layout_span_m(layout)
+        spk_dist = am.max_adjacent_chord(layout) if topo == PHYSICAL else None
     else:
         length = spacing if is_gradient else am.array_length(n, spacing)
     out = {"length_text": f"{'pair depth' if is_gradient else 'array length'}: {length:.2f} m"}
     f_1l = am.freq_at_wavelength_fraction(length, c, 1.0)
     out["one_lambda_text"] = f"array 1λ: {f_1l:.0f} Hz" if f_1l else "array 1λ: -"
     for key, frac, deg in (("d180_text", 0.5, 180), ("d240_text", 2.0 / 3.0, 240), ("d360_text", 1.0, 360)):
-        f = am.freq_at_wavelength_fraction(spacing, c, frac)
+        f = am.freq_at_wavelength_fraction(spk_dist, c, frac) if spk_dist else None
         out[key] = f"spk dist {deg}°: {f:.0f} Hz" if f else f"spk dist {deg}°: -"
 
     text = "virtual source: n/a (no arc in this topology)"
@@ -932,12 +945,12 @@ def _table(state, subs, trims):
             "polarity_reversed": eff,
             "manual_reversed": bool(state["manual"]["reversed"][i]) if is_manual else None,
             "text": {
-                "x": f"{_num(x):.2f}", "y": f"{_num(y):.2f}",
-                "rotation": f"{_num(rotation[i]):.1f}",
+                "x": _fmt(x, 2), "y": _fmt(y, 2),
+                "rotation": _fmt(rotation[i], 1),
                 "delay": str(am.delay_samples(s.delay_ms, rate)) if samples else f"{s.delay_ms:.2f}",
                 "delay_total": str(am.delay_samples(total_ms, rate)) if samples else f"{total_ms:.2f}",
-                "gain": f"{_num(s.gain_db):.2f}",
-                "gain_total": f"{_num(total_gain):.2f}",
+                "gain": _fmt(s.gain_db, 2),
+                "gain_total": _fmt(total_gain, 2),
                 "polarity": "Reversed" if eff else "Normal",
             },
         })
@@ -1045,6 +1058,19 @@ def _clamp(value, lo, hi, default):
     return value, None
 
 
+# Makeup gain is a difference of two Group levels (-40..+18 dB).
+MAKEUP_RANGE_DB = 58.0
+
+
+def _whole_number(value):
+    """int(value) that also refuses NaN / Infinity (OverflowError) and reads
+    a float like 6.0; raises TypeError/ValueError/OverflowError otherwise
+    (project_io._whole_number)."""
+    if isinstance(value, bool):
+        raise TypeError("not a number")
+    return int(round(float(value)))
+
+
 def _clamp_warning(label, problem, value):
     if problem == "clamped":
         return f"{label} out of range -- clamped to {value}."
@@ -1082,8 +1108,8 @@ def from_project(state, data):
 
     file_count = None
     try:
-        raw_count = int(arr_in.get("count", arr["count"]))
-    except (TypeError, ValueError):
+        raw_count = _whole_number(arr_in.get("count", arr["count"]))
+    except (TypeError, ValueError, OverflowError):
         warnings.append("Invalid sub count -- kept current value.")
     else:
         arr["count"] = max(1, min(MAX_SUBS_SPATIAL, raw_count))
@@ -1167,29 +1193,29 @@ def from_project(state, data):
 
     group_in, group = section("group"), s["group"]
     if "delay_ms" in group_in:
-        try:
-            group["delay_ms"] = float(group_in["delay_ms"])
-        except (TypeError, ValueError):
-            warnings.append("Invalid group delay -- kept current value.")
+        value, problem = _clamp(group_in["delay_ms"], 0.0, 1000.0, group["delay_ms"])
+        group["delay_ms"] = value
+        if problem:
+            warnings.append(_clamp_warning("Group delay", problem, value))
     group["inverted"] = bool(group_in.get("inverted"))
     if "level_db" in group_in:
         value, problem = _clamp(group_in["level_db"], -40.0, 18.0, group["level_db"])
         group["level_db"] = value
         if problem:
             warnings.append(_clamp_warning("Group level", problem, value))
-    try:
-        group["makeup_db"] = float(group_in.get("makeup_db", 0.0))
-    except (TypeError, ValueError):
-        group["makeup_db"] = 0.0
+    value, problem = _clamp(group_in.get("makeup_db", 0.0), -MAKEUP_RANGE_DB, MAKEUP_RANGE_DB, 0.0)
+    group["makeup_db"] = value
+    if problem:
+        warnings.append(_clamp_warning("Makeup gain", problem, value))
     s["ui"]["makeup_group_level"] = group["level_db"]
 
     pre_in = group_in.get("prealign") if isinstance(group_in.get("prealign"), dict) else {}
     pre = group["prealign"]
     pre["active"] = bool(pre_in.get("active", False))
-    try:
-        pre["contribution_ms"] = float(pre_in.get("contribution_ms", 0.0))
-    except (TypeError, ValueError):
-        pre["contribution_ms"] = 0.0
+    value, problem = _clamp(pre_in.get("contribution_ms", 0.0), -1000.0, 1000.0, 0.0)
+    pre["contribution_ms"] = value
+    if problem:
+        warnings.append(_clamp_warning("Pre-alignment delay", problem, value))
     main_system = pre_in.get("main_system", "")
     sub_system = pre_in.get("sub_system", "")
     if not isinstance(main_system, str):
@@ -1219,30 +1245,30 @@ def from_project(state, data):
         s["ui"]["prealign_note"] = ""
 
     box_in, box = section("sub_box"), s["sub_box"]
-    for key, label in (("width_m", "sub box width"), ("depth_m", "sub box depth"), ("gap_m", "cabinet gap")):
+    for key, label in (("width_m", "Sub box width"), ("depth_m", "Sub box depth"), ("gap_m", "Cabinet gap")):
         if key in box_in:
-            try:
-                box[key] = float(box_in[key])
-            except (TypeError, ValueError):
-                warnings.append(f"Invalid {label} -- kept current value.")
+            value, problem = _clamp(box_in[key], 0.0, 100000.0, box[key])
+            box[key] = value
+            if problem:
+                warnings.append(_clamp_warning(label, problem, value))
     profile = box_in.get("profile", "")
     box["profile"] = profile if profile in _PROFILES else CUSTOM_PROFILE
     ac_in = box_in.get("acoustic_center") if isinstance(box_in.get("acoustic_center"), dict) else {}
     if "enabled" in ac_in:
         box["acoustic_center"]["enabled"] = bool(ac_in["enabled"])
     if "offset_m" in ac_in:
-        try:
-            box["acoustic_center"]["offset_m"] = float(ac_in["offset_m"])
-        except (TypeError, ValueError):
-            warnings.append("Invalid acoustic centre offset -- kept current value.")
+        value, problem = _clamp(ac_in["offset_m"], 0.0, 100000.0, box["acoustic_center"]["offset_m"])
+        box["acoustic_center"]["offset_m"] = value
+        if problem:
+            warnings.append(_clamp_warning("Acoustic centre offset", problem, value))
 
     venue_in = section("venue")
-    for key, label in (("length_m", "venue length"), ("width_m", "venue width")):
+    for key, label in (("length_m", "Venue length"), ("width_m", "Venue width")):
         if key in venue_in:
-            try:
-                s["venue"][key] = float(venue_in[key])
-            except (TypeError, ValueError):
-                warnings.append(f"Invalid {label} -- kept current value.")
+            value, problem = _clamp(venue_in[key], 0.0, 100000.0, s["venue"][key])
+            s["venue"][key] = value
+            if problem:
+                warnings.append(_clamp_warning(label, problem, value))
 
     bw_in = section("bandwidth")
     if "freq_high_hz" in bw_in:
@@ -1252,12 +1278,12 @@ def from_project(state, data):
             warnings.append(_clamp_warning("Sub bandwidth high frequency", problem, value))
 
     align_in = section("alignment_wizard")
-    for key in ("mains_distance_m", "mains_delay_ms", "sub_distance_m"):
+    for key, lo in (("mains_distance_m", 0.0), ("mains_delay_ms", -100000.0), ("sub_distance_m", 0.0)):
         if key in align_in:
-            try:
-                s["alignment_wizard"][key] = float(align_in[key])
-            except (TypeError, ValueError):
-                warnings.append(f"Invalid alignment wizard '{key}' -- kept current value.")
+            value, problem = _clamp(align_in[key], lo, 100000.0, s["alignment_wizard"][key])
+            s["alignment_wizard"][key] = value
+            if problem:
+                warnings.append(_clamp_warning(f"Alignment wizard '{key}'", problem, value))
 
     bounce_in = section("floor_bounce")
     for key in ("source_height_m", "mic_distance_m", "mic_height_m"):
@@ -1271,10 +1297,10 @@ def from_project(state, data):
     if "host" in osc_in:
         s["osc"]["host"] = str(osc_in["host"])
     if "port" in osc_in:
-        try:
-            s["osc"]["port"] = int(osc_in["port"])
-        except (TypeError, ValueError):
-            warnings.append("Invalid OSC port -- kept current value.")
+        value, problem = _clamp(osc_in["port"], 1, 65535, s["osc"]["port"])
+        s["osc"]["port"] = int(value)
+        if problem:
+            warnings.append(_clamp_warning("OSC port", problem, int(value)))
     if "prefix" in osc_in:
         s["osc"]["prefix"] = str(osc_in["prefix"])
     s["osc"]["live_send"] = False

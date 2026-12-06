@@ -50,7 +50,7 @@ import project_io
 from array_math import (
     end_fire, gradient_cardioid, arc_steering, manual, forward_aspect_ratio,
     physical_horizontal_array, physical_arc_layout, physical_arc_chord_spacing, delays_from_depth,
-    end_fire_arc_hybrid, gradient_arc_hybrid,
+    end_fire_arc_hybrid, gradient_arc_hybrid, layout_span_m, max_adjacent_chord,
     sub_positions_arc_hybrid_lateral, sub_positions_arc_hybrid_depth,
     physical_ellipse_layout, progressive_arc, progressive_line_positions, progressive_aim_index,
     progressive_virtual_source, min_adjacent_chord,
@@ -181,6 +181,11 @@ MAX_SUBS = 12
 # configuration.
 MAX_SUBS_SPATIAL = 48
 
+# Typed length-field range (web/py/model.py NUMERIC_FIELDS uses the same):
+# 0..100 km, Spacing/Row spacing/Radius at least 1 mm, Focus/Avoid +/-100 km.
+LENGTH_FIELD_MAX_M = 100000.0
+MIN_SPACING_M = 0.001
+
 _TABLE_ROW_HEIGHT_PX = 28
 _TABLE_MAX_HEIGHT_PX = 480
 
@@ -274,6 +279,7 @@ class App(tk.Tk):
         self.manual_pol_vars = []
         self.row_widgets = []
         self._length_fields = []
+        self._length_limits = {}  # spin -> (lo, hi) metres
         self.unit = tk.StringVar(value="m")
         self.prealign_contribution_ms = 0.0
         self._change_after_id = None
@@ -375,7 +381,22 @@ class App(tk.Tk):
 
         content = ttk.Frame(canvas)
         window_id = canvas.create_window((0, 0), window=content, anchor="nw")
-        content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        def _fit_item_height():
+            # The window item's height must follow the content's own
+            # requested height, not only the canvas size: once the canvas is
+            # capped at the screen height, adding rows (more subs, an Ellipse
+            # or hybrid topology) never resizes the canvas, so the item kept
+            # its old height and squeezed the bottom of the tab (the Layout
+            # plot shrank to nothing).
+            want = max(canvas.winfo_height(), content.winfo_reqheight())
+            if str(want) != str(canvas.itemcget(window_id, "height")):
+                canvas.itemconfig(window_id, height=want)
+
+        def _on_content_configure(_e):
+            _fit_item_height()
+            canvas.configure(scrollregion=canvas.bbox("all"))
+        content.bind("<Configure>", _on_content_configure)
+        canvas.fit_item_height = _fit_item_height  # also run by _fit_window_height
 
         def _on_canvas_configure(e):
             # Stretch content to at least fill the canvas -- lets whichever
@@ -418,6 +439,7 @@ class App(tk.Tk):
             w = min(content.winfo_reqwidth(), avail_w)
             h = min(content.winfo_reqheight(), avail_h)
             canvas.configure(width=w, height=h)
+            canvas.fit_item_height()
             sizes.append((w, h))
 
         active = self.notebook.index(self.notebook.select()) if self.notebook.tabs() else 0
@@ -493,6 +515,13 @@ class App(tk.Tk):
         except OSError as e:
             messagebox.showerror("Save failed", f"Couldn't save project:\n{e}")
             return
+        except (tk.TclError, ValueError, TypeError) as e:
+            # A blank or non-numeric field can't be read back; this used to
+            # fail with no message and no file.
+            messagebox.showerror("Save failed",
+                                 "Couldn't save project: a field is blank or isn't a number. "
+                                 f"Fix it and save again.\n\n({e})")
+            return
         self.project_path = path
         self.project_status_var.set(f"saved: {os.path.basename(path)}")
 
@@ -550,7 +579,7 @@ class App(tk.Tk):
         self.spacing_label = ttk.Label(frm, text="Spacing")
         self.spacing_label.grid(row=2, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.spacing = tk.DoubleVar(value=1.4)
-        self.spacing_spin = self._make_length_field(frm, self.spacing, row=2, col=1)
+        self.spacing_spin = self._make_length_field(frm, self.spacing, row=2, col=1, lo=MIN_SPACING_M)
         self.spacing_slider = ttk.Scale(frm, from_=0.1, to=5.0, orient="horizontal", variable=self.spacing,
                                          command=self._on_spacing_slider)
         self.spacing_slider.grid(row=2, column=2, sticky="ew", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
@@ -574,7 +603,7 @@ class App(tk.Tk):
         self.row_spacing_label = ttk.Label(frm, text="Row spacing")
         self.row_spacing_label.grid(row=0, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.row_spacing = tk.DoubleVar(value=0.7)
-        self.row_spacing_spin = self._make_length_field(frm, self.row_spacing, row=0, col=1)
+        self.row_spacing_spin = self._make_length_field(frm, self.row_spacing, row=0, col=1, lo=MIN_SPACING_M)
         self.row_spacing_slider = ttk.Scale(frm, from_=0.1, to=5.0, orient="horizontal", variable=self.row_spacing,
                                              command=self._on_row_spacing_slider)
         self.row_spacing_slider.grid(row=0, column=2, sticky="ew", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
@@ -599,7 +628,7 @@ class App(tk.Tk):
         self.radius_label = ttk.Label(frm, text="Radius")
         self.radius_label.grid(row=2, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.radius = tk.DoubleVar(value=2.0)
-        self.radius_spin = self._make_length_field(frm, self.radius, row=2, col=1)
+        self.radius_spin = self._make_length_field(frm, self.radius, row=2, col=1, lo=MIN_SPACING_M)
 
         self.steer = tk.DoubleVar(value=0.0)
         self.steer_label, self.steer_spin, self.steer_slider = self._labeled_slider(
@@ -649,12 +678,12 @@ class App(tk.Tk):
         self.focus_x_label = ttk.Label(frm, text="Focus X")
         self.focus_x_label.grid(row=7, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.focus_x = tk.DoubleVar(value=10.0)
-        self.focus_x_spin = self._make_length_field(frm, self.focus_x, row=7, col=1)
+        self.focus_x_spin = self._make_length_field(frm, self.focus_x, row=7, col=1, lo=-LENGTH_FIELD_MAX_M)
 
         self.focus_y_label = ttk.Label(frm, text="Focus Y")
         self.focus_y_label.grid(row=8, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.focus_y = tk.DoubleVar(value=0.0)
-        self.focus_y_spin = self._make_length_field(frm, self.focus_y, row=8, col=1)
+        self.focus_y_spin = self._make_length_field(frm, self.focus_y, row=8, col=1, lo=-LENGTH_FIELD_MAX_M)
         self.focus_help = self._help_icon(
             frm, row=8, col=3,
             text="Focus Point (\"Destruction Mode\") delays every sub so its output arrives "
@@ -667,12 +696,12 @@ class App(tk.Tk):
         self.avoid_x_label = ttk.Label(frm, text="Avoid X")
         self.avoid_x_label.grid(row=9, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.avoid_x = tk.DoubleVar(value=10.0)
-        self.avoid_x_spin = self._make_length_field(frm, self.avoid_x, row=9, col=1)
+        self.avoid_x_spin = self._make_length_field(frm, self.avoid_x, row=9, col=1, lo=-LENGTH_FIELD_MAX_M)
 
         self.avoid_y_label = ttk.Label(frm, text="Avoid Y")
         self.avoid_y_label.grid(row=10, column=0, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
         self.avoid_y = tk.DoubleVar(value=0.0)
-        self.avoid_y_spin = self._make_length_field(frm, self.avoid_y, row=10, col=1)
+        self.avoid_y_spin = self._make_length_field(frm, self.avoid_y, row=10, col=1, lo=-LENGTH_FIELD_MAX_M)
         self.avoid_help = self._help_icon(
             frm, row=10, col=3,
             text="Avoid Point (\"Protection Mode\") -- the destructive twin of Focus Point: "
@@ -825,6 +854,14 @@ class App(tk.Tk):
     def _on_gradient_alpha_edited(self):
         """Hand-editing alpha (spin or slider) resets Pattern to custom,
         same convention as Sub box dimensions' _on_dimension_edited."""
+        try:
+            alpha = self.gradient_alpha.get()
+        except tk.TclError:
+            return
+        # Same 0..0.9 range as the slider, the web app and the .sadrt loader
+        # (a typed -1 gave a negative rear delay).
+        if not 0.0 <= alpha <= 0.9:
+            self.gradient_alpha.set(0.9 if alpha > 0.9 else 0.0)
         self.gradient_pattern.set(CUSTOM_PROFILE)
         self._sync_null_angle_from_alpha()
         self._on_change()
@@ -930,8 +967,9 @@ class App(tk.Tk):
                               "window (11 sidelobe-control windows; Uniform or 0 dB max atten = flat, no "
                               "taper). For the two Arc Hybrid topologies, the taper is computed across "
                               "columns, not individual subs -- both the front and rear sub in a column get "
-                              "that column's trim. For Arc / Broadside Steering and the Arc Hybrids, the peak "
-                              "follows the Steer angle (arc_steered_aim_index) instead of always sitting at "
+                              "that column's trim. For Arc / Broadside Steering, Progressive Arc and the Arc "
+                              "Hybrids, the peak follows the Steer angle (arc_steered_aim_index / "
+                              "progressive_aim_index) instead of always sitting at "
                               "the array's physical centre -- 0° Steer keeps it centred as before. Flat Top "
                               "is a known exception "
                               "to \"monotonic taper\" — it's an amplitude-accuracy window with a small "
@@ -1170,7 +1208,8 @@ class App(tk.Tk):
         self._refresh_unit_displays()
         self._on_change()
 
-    def _make_length_field(self, parent, meters_var, row, col, on_commit=None, width=8):
+    def _make_length_field(self, parent, meters_var, row, col, on_commit=None, width=8,
+                           lo=0.0, hi=LENGTH_FIELD_MAX_M):
         """Spinbox with up/down arrows showing meters_var converted to the
         globally selected unit; edits convert back and write meters_var
         (the canonical value every calculation uses). Registered so
@@ -1179,19 +1218,36 @@ class App(tk.Tk):
         spin = ttk.Spinbox(parent, textvariable=display_var, width=width, from_=0.0, to=100000.0, increment=1.0)
         spin.grid(row=row, column=col, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
 
-        def commit(*_):
+        def commit(typing=False):
+            # While the user is typing, the refreshes below must not rewrite
+            # this field's own text: "2." would come back as "2.0" with the
+            # cursor before the ".0", so "2.35" ended up as "2.35.0". The
+            # field is normalised on Return, FocusOut and the arrows instead.
+            self._typing_spin = spin if typing else None
             scale = UNIT_SCALE[self.unit.get()]
             try:
-                # Quantize to the nearest mm regardless of the entry unit, so typing
-                # e.g. "1.23456" doesn't smuggle sub-mm precision past the display.
-                meters_var.set(round(display_var.get() * scale, 3))
+                typed = display_var.get() * scale
+                if math.isnan(typed):
+                    raise tk.TclError("not a number")
             except tk.TclError:
+                if not typing:
+                    self._refresh_unit_displays()  # blank/invalid on leave: show the kept value
                 return
+            # Clamp to the same range as the web app and the .sadrt loader
+            # (a typed -1 m Spacing gave negative delays), then quantize to
+            # the nearest mm regardless of the entry unit, so typing e.g.
+            # "1.23456" doesn't smuggle sub-mm precision past the display.
+            meters_var.set(round(min(max(typed, lo), hi), 3))
             self._refresh_unit_displays()
             (on_commit or self._on_change)()
 
+        def on_key(event):
+            commit(typing=event.keysym not in ("Return", "KP_Enter"))
+
+        self._length_limits[spin] = (lo, hi)
         spin.config(command=commit)
-        self._bind_live_edit(spin, commit)
+        spin.bind("<KeyRelease>", on_key)
+        spin.bind("<FocusOut>", lambda e: commit())
         self._length_fields.append((meters_var, display_var, spin))
         return spin
 
@@ -1200,8 +1256,22 @@ class App(tk.Tk):
         scale = UNIT_SCALE[unit]
         incr = UNIT_INCREMENT[unit]
         decimals = UNIT_DECIMALS[unit]
+        typing_spin = getattr(self, "_typing_spin", None)
         for meters_var, display_var, spin in self._length_fields:
             try:
+                if spin is typing_spin and spin.focus_get() is spin:
+                    # Leave the text the user is typing alone if it already
+                    # stands for the stored value (or doesn't parse yet, like
+                    # "" or "-"). A button that changes the value while this
+                    # field has focus still gets the new value shown.
+                    try:
+                        lo, hi = self._length_limits[spin]
+                        typed_m = round(min(max(float(spin.get()) * scale, lo), hi), 3)
+                    except ValueError:
+                        typed_m = None
+                    if typed_m is None or abs(typed_m - meters_var.get()) < 5e-4:
+                        spin.config(increment=incr)
+                        continue
                 display_var.set(round(meters_var.get() / scale, decimals))
             except tk.TclError:
                 pass
@@ -1428,7 +1498,9 @@ class App(tk.Tk):
         if not self.prealign_active:
             return
         try:
-            self.group_delay.set(round(self.group_delay.get() - self.prealign_contribution_ms, 4))
+            # Never below 0: Group delay may have been overwritten (by hand
+            # or the wizard) since Use added the pre-alignment part.
+            self.group_delay.set(max(0.0, round(self.group_delay.get() - self.prealign_contribution_ms, 4)))
         except tk.TclError:
             pass
         self.prealign_contribution_ms = 0.0
@@ -1570,7 +1642,7 @@ class App(tk.Tk):
             return
         if result.null_hz is None:
             self.bounce_result_label.config(
-                text="null: none (source and mic both at floor level -- no separate reflection path)")
+                text="null: none (source or mic at floor level -- the reflection arrives with the direct sound, no comb)")
         else:
             self.bounce_result_label.config(
                 text=f"null: {result.null_hz:.1f} Hz  (peak {result.peak_hz:.1f} Hz, "
@@ -1886,8 +1958,8 @@ class App(tk.Tk):
                  "continuous with \"Set arc\"'s own Angle = 180° pin at FAR < 1. Independent "
                  "of \"Set arc\" -- \"Use\" only ever touches Ellipse ratio, never Angle, so "
                  "you can apply one without the other. Only shown for a Shape = Ellipse "
-                 "topology (Physical Horizontal Array, Arc / Broadside Steering, or either "
-                 "Arc Hybrid).")
+                 "topology (Physical Horizontal Array, Arc / Broadside Steering, Progressive "
+                 "Arc, or either Arc Hybrid).")
 
     def _venue_far_arc(self):
         try:
@@ -1989,7 +2061,8 @@ class App(tk.Tk):
         self._help_icon(frm, row=0, col=4,
                          text="Optimum spacing = fraction of a wavelength at the top of the passband "
                               "(¼λ for End-Fire/Gradient, ½λ for Arc / Broadside Steering and the two Arc "
-                              "Hybrids, applied to their column spacing) — the S.A.D. rule of thumb.")
+                              "Hybrids, applied to their column spacing, and for Progressive Arc, applied to "
+                              "its centre gap) — the S.A.D. rule of thumb.")
 
         self.row_optimum_label = ttk.Label(frm, text="optimum row spacing (¼λ): -", width=28)
         self.row_optimum_label.grid(row=1, column=2, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
@@ -2014,8 +2087,9 @@ class App(tk.Tk):
                  "check alongside the ½λ rule of thumb above, which is a comb-filtering guideline "
                  "that doesn't account for Steer at all. Loosest (a full wavelength) at Steer = 0°, "
                  "tightening smoothly to ½λ at ±90°. Only accounts for Steer, not the additional "
-                 "local curvature of a wide Arc angle itself -- shown for Arc / Broadside Steering and "
-                 "the two Arc Hybrids, the topologies with a Steer control.")
+                 "local curvature of a wide Arc angle itself -- shown for Arc / Broadside Steering, "
+                 "Progressive Arc and the two Arc Hybrids, the topologies with a Steer control. "
+                 "Progressive Arc is checked at its widest (edge) gap.")
 
     def _wavelength_fraction(self):
         return WAVELENGTH_FRACTION.get(self.topology.get())
@@ -2092,12 +2166,20 @@ class App(tk.Tk):
         except tk.TclError:
             return
         is_gradient = topo == TOPO_GRADIENT
+        spk_dist = spacing
         if topo == TOPO_PROGRESSIVE:
             try:
                 pos = progressive_line_positions(n, spacing, self.progression_ratio.get())
             except tk.TclError:
                 return
             length = max(pos) - min(pos) if pos else 0.0
+        elif topo in (TOPO_PHYSICAL, TOPO_MANUAL):
+            # Physical and Manual have no Spacing control (it's hidden), so
+            # measure the real layout: span end to end, and for Physical the
+            # widest gap between neighbours. Manual has no fixed neighbour gap.
+            layout = self._compute_physical_layout()
+            length = layout_span_m(layout)
+            spk_dist = max_adjacent_chord(layout) if topo == TOPO_PHYSICAL else None
         else:
             length = spacing if is_gradient else array_length(n, spacing)
         length_label = "pair depth" if is_gradient else "array length"
@@ -2106,9 +2188,9 @@ class App(tk.Tk):
         f_1l = freq_at_wavelength_fraction(length, speed, 1.0)
         self.info_1l_label.config(text=f"array 1λ: {f_1l:.0f} Hz" if f_1l else "array 1λ: -")
 
-        f_180 = freq_at_wavelength_fraction(spacing, speed, 0.5)
-        f_240 = freq_at_wavelength_fraction(spacing, speed, 2.0 / 3.0)
-        f_360 = freq_at_wavelength_fraction(spacing, speed, 1.0)
+        f_180 = freq_at_wavelength_fraction(spk_dist, speed, 0.5) if spk_dist else None
+        f_240 = freq_at_wavelength_fraction(spk_dist, speed, 2.0 / 3.0) if spk_dist else None
+        f_360 = freq_at_wavelength_fraction(spk_dist, speed, 1.0) if spk_dist else None
         self.info_180_label.config(text=f"spk dist 180°: {f_180:.0f} Hz" if f_180 else "spk dist 180°: -")
         self.info_240_label.config(text=f"spk dist 240°: {f_240:.0f} Hz" if f_240 else "spk dist 240°: -")
         self.info_360_label.config(text=f"spk dist 360°: {f_360:.0f} Hz" if f_360 else "spk dist 360°: -")
@@ -2612,6 +2694,8 @@ class App(tk.Tk):
         try:
             if self.count.get() > max_count:
                 self.count.set(max_count)
+            elif self.count.get() < 1:  # a typed 0 used to be accepted
+                self.count.set(1)
         except tk.TclError:
             pass
 
@@ -2685,6 +2769,7 @@ class App(tk.Tk):
     def _on_count_change(self):
         # FocusOut/Return fire even when the count didn't change; a full
         # rebuild then recreates the row vars and wipes typed Manual values.
+        self._clamp_count_for_topology(self.topology.get())
         try:
             rows = self.count.get()
         except tk.TclError:
@@ -3011,7 +3096,7 @@ class App(tk.Tk):
         for i, s in enumerate(subs):
             total_gain = total_gain_db(s.gain_db, group_level)
             if i < len(self.total_gain_labels):
-                self.total_gain_labels[i].config(text=f"{total_gain:.2f}")
+                self.total_gain_labels[i].config(text=_fmt(total_gain, 2))
             total_ms = total_delay_ms(s.delay_ms, group_delay)
             if i < len(self.total_delay_labels):
                 if show_samples:

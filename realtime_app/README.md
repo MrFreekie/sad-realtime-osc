@@ -846,8 +846,8 @@ it as above. Matches S.A.D.'s own tutorial example exactly: a 50 m deep
 A venue wider than it is deep gives **FAR < 1**, which the plain circle
 formula has no solution for at all (shown as "arc: n/a") — no single
 circular arc covers that shape. **Shape = Ellipse is the exception**
-(on any of its four topologies: Physical Horizontal Array, Arc /
-Broadside Steering, or either Arc Hybrid): for FAR < 1, "Set arc" pins
+(on any of its five topologies: Physical Horizontal Array, Arc /
+Broadside Steering, Progressive Arc, or either Arc Hybrid): for FAR < 1, "Set arc" pins
 Angle at this app's 180° maximum instead of "n/a" (`angle_from_far_
 ellipse` in `array_math.py`), continuous with the circle's own FAR = 1
 answer, which is also exactly 180°.

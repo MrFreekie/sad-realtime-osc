@@ -555,6 +555,28 @@ def min_adjacent_chord(layout) -> float:
         for a, b in zip(layout, layout[1:]))
 
 
+def max_adjacent_chord(layout) -> float:
+    """Largest straight-line distance between two adjacent elements in a
+    (depth_m, lateral_m, rotation_deg) layout list -- the widest gap, used
+    by the Info panel's "spk dist" readouts for real layouts (Physical
+    Horizontal Array), where Spacing isn't used. None for fewer than 2."""
+    if len(layout) < 2:
+        return None
+    return max(
+        math.hypot(b[0] - a[0], b[1] - a[1])
+        for a, b in zip(layout, layout[1:]))
+
+
+def layout_span_m(layout) -> float:
+    """Largest distance between any two elements of a (depth_m, lateral_m,
+    rotation_deg) layout list -- the Info panel's "array length" for real
+    or freely placed layouts (Physical Horizontal Array, Manual). 0.0 for
+    fewer than 2 elements."""
+    pts = [(p[0], p[1]) for p in layout]
+    return max((math.hypot(b[0] - a[0], b[1] - a[1])
+                for i, a in enumerate(pts) for b in pts[i + 1:]), default=0.0)
+
+
 def physical_ellipse_layout(n: int, radius_m: float, angle_deg: float, ratio: float = 1.0):
     """(depth_m, lateral_m, rotation_deg) for each of n elements placed on
     a real ELLIPTICAL arc -- physical_arc_layout generalized with a

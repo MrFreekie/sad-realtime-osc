@@ -168,6 +168,13 @@ SETTINGS += [
                                          S("bandwidth.freq_high_hz", 120)]),
     ("physical", [S("array.topology", "physical_horizontal"), S("array.count", 10), S("array.radius_m", 7.29),
                   S("array.angle_deg", 70)]),
+    # Info panel measures the real layout here (Spacing is hidden); this one
+    # also used to show "-0.00" in the table.
+    ("physical small arc", [S("array.topology", "physical_horizontal"), S("array.count", 6),
+                            S("array.radius_m", 2.5), S("array.angle_deg", 30)]),
+    ("physical ellipse info", [S("array.topology", "physical_horizontal"), S("array.count", 7),
+                               S("array.shape", "ellipse"), S("array.ellipse_ratio", 0.5),
+                               S("array.angle_deg", 180), S("array.radius_m", 6)]),
     ("gradient alpha", [S("array.topology", "gradient_cardioid"), S("array.count", 3),
                         S("array.gradient_alpha", 0.3)]),
     ("gradient null angle", [S("array.topology", "gradient_cardioid"), S("ui.null_angle_deg", 120)]),
@@ -212,6 +219,10 @@ ACTIONS = [
     ("prealign use + clear", [],
      [{"type": "prealign_use"}, {"type": "prealign_clear"}],
      lambda a: (a._use_prealign_delay(), a._clear_prealign_delay())),
+    # Clearing after the Group delay was lowered by hand stops at 0 ms.
+    ("prealign clear floors at 0", [],
+     [{"type": "prealign_use"}, S("group.delay_ms", 0.0), {"type": "prealign_clear"}],
+     lambda a: (a._use_prealign_delay(), a.group_delay.set(0.0), a._clear_prealign_delay())),
     # Saved preset names must be the ones Use applied, not the dropdowns' later state.
     ("prealign use then change preset", [],
      [{"type": "prealign_sub", "value": "K1SB_60"}, {"type": "prealign_use"},
@@ -305,7 +316,24 @@ def main():
     compare_views("messy file", app, state)
     app.destroy()
 
-    total = len(SETTINGS) + len(ACTIONS) + 2
+    # 4. Numbers that aren't finite (Python's json reads NaN / Infinity)
+    bad = {"schema_version": 1, "array": {"count": float("nan"), "spacing_m": float("inf")},
+           "group": {"delay_ms": float("nan"), "makeup_db": float("-inf"),
+                     "prealign": {"contribution_ms": 1e999}},
+           "sub_box": {"width_m": float("nan"), "acoustic_center": {"offset_m": -5}},
+           "venue": {"length_m": 1e999}, "alignment_wizard": {"mains_delay_ms": float("nan")},
+           "osc": {"port": 99999}}
+    app = desk.App()
+    app.withdraw()
+    dw = project_io.apply_project_dict(app, copy.deepcopy(bad))
+    state, ww = model.from_project(base, copy.deepcopy(bad))
+    check("non-finite file", "warnings", dw, ww)
+    check("non-finite file", ".sadrt contents", comparable(project_io.build_project_dict(app)),
+          comparable(model.to_project(state)))
+    compare_views("non-finite file", app, state)
+    app.destroy()
+
+    total = len(SETTINGS) + len(ACTIONS) + 3
     if failures:
         print("\n".join(failures[:60]))
         if len(failures) > 60:

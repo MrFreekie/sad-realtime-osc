@@ -4,6 +4,56 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
+## [Unreleased]
+Bug fixes only. No topology gives a different delay, gain or polarity.
+
+Fixed (both apps):
+- **Info panel** on Physical Horizontal Array and Manual measured the hidden
+  Spacing value. It now measures the real layout: array length is the span
+  end to end, and Physical's "spk dist" readouts use its widest gap between
+  neighbours. Manual has no fixed gap, so it shows "-".
+- **Loading a `.sadrt` file** with NaN, Infinity or out-of-range numbers in
+  Group delay, Makeup gain, Pre-alignment delay, Sub box, Acoustic centre
+  offset, Venue, Alignment wizard or OSC port now pulls them into range with
+  a warning. Before, the desktop could stop part-way through the load and the
+  web app showed a Python traceback. The sub count also reads values like 6.0.
+- **Clear** on the pre-alignment delay no longer leaves a negative Group delay.
+- **Floor bounce:** the "no null" message said source *and* mic had to be at
+  floor level; either one is enough, and the text now says so.
+- **Layout plot** stays empty instead of failing when a position isn't finite
+  or is beyond 100 km.
+- Help texts for Level taper, Bandwidth and Grating lobes now cover
+  Progressive Arc; the README's Ellipse section lists it too.
+- Table values that round to zero no longer show as "-0.00".
+
+Fixed (desktop):
+- Length fields (Spacing, Radius, Focus/Avoid X/Y and the rest): typing a
+  decimal such as `2.35` gave `2.35.0`. The field no longer rewrites what you
+  are typing. Values are kept in the web app's ranges: Spacing, Row spacing and
+  Radius at least 1 mm, everything up to 100 km.
+- A typed sub count of 0 is raised to 1, and a typed Pattern (α) is kept in
+  0–0.9.
+- **Save** with a blank or non-numeric field now says so instead of failing
+  silently.
+- On short screens the Design tab could squeeze the Layout plot; the page now
+  scrolls instead.
+
+Fixed (web):
+- Editing Manual X/Y/gain cells rebuilt the table on each change, which lost
+  the cursor and broke Tab between cells. Cells now update in place.
+- The session autosave is batched and flushed when the page closes.
+- Whole-number fields round a typed decimal instead of rejecting it.
+- Button label flashes (Copied, Saved) no longer overlap or jump in width.
+- Help popovers open on the side with room.
+- The per-sub table scrolls inside its panel on narrow screens instead of
+  widening the page.
+- With reduced motion on, buttons still shrank when pressed (the override
+  lost to a more specific rule). They no longer do.
+
+Tests: 4 new parity cases for `max_adjacent_chord` and `layout_span_m`
+(total 126; no existing case moved). `check_web_model.py` adds Physical
+info, pre-alignment Clear and a non-finite file (92 scenarios).
+
 ## [0.11.0] - 2026-11-25
 **Progressive Arc** changes its layout and delays (see below), so its outputs
 differ from 0.10.0. Every other topology gives the same delay, gain and

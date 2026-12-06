@@ -138,16 +138,26 @@ function dispatchCoalesced(action) {
 }
 
 let persistTimer = null;
+function persistNow() {
+  clearTimeout(persistTimer);
+  persistTimer = null;
+  if (!state || !model) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, model.save(JSON.stringify(state)));
+  } catch {
+    /* private mode / storage blocked: the app works without it */
+  }
+}
+
 function persist() {
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, model.save(JSON.stringify(state)));
-    } catch {
-      /* private mode / storage blocked: the app works without it */
-    }
-  }, 400);
+  persistTimer = setTimeout(persistNow, 400);
 }
+
+// Don't lose an edit made just before the page is closed or reloaded.
+window.addEventListener("pagehide", () => {
+  if (persistTimer !== null) persistNow();
+});
 
 // ---------------------------------------------------------------- render --
 function fillSelect(select, options) {
@@ -240,17 +250,18 @@ function renderTable() {
   $("table-error").textContent = view.error ? `Can't compute: ${view.error}` : "";
 
   const tbody = $("results");
-  const editing = tbody.contains(document.activeElement);
-  if (editing && t.editable) {
-    // Don't rebuild under the cursor in Manual mode (focus would be lost);
-    // refresh values in place. Cells commit on Enter/blur, so writing the
-    // kept value back into the focused cell is safe.
+  if (t.editable && tbody.dataset.editable === "1" && tbody.rows.length === t.rows.length) {
+    // Manual mode with the same rows: refresh values in place and never
+    // rebuild. A cell commits on blur, and Chrome fires that change after
+    // focus has already moved on, so a rebuild here would destroy the cell
+    // or checkbox the user just clicked (and swallow the click).
     t.rows.forEach((r, i) => {
       const tr = tbody.rows[i];
-      if (!tr) return;
       for (const el of tr.querySelectorAll('input[type="number"]')) {
         el.value = fmtNumber(state.manual[el.dataset.field][i]);
       }
+      const cb = tr.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = !!r.manual_reversed;
       tr.cells[3].textContent = r.text.rotation;
       tr.cells[4].textContent = r.text.delay;
       tr.cells[5].textContent = r.text.delay_total;
@@ -258,6 +269,7 @@ function renderTable() {
     });
     return;
   }
+  tbody.dataset.editable = t.editable ? "1" : "0";
   // Briefly tint read-only cells whose value changed, so a typed change or
   // a Load shows which subs moved. Skipped during slider drags (it would
   // flicker every frame), on a unit change (every cell changes) and when
@@ -403,7 +415,11 @@ function renderLayout() {
 function readField(el) {
   if (el.type === "checkbox") return el.checked;
   if ("bool" in el.dataset) return el.value === "true";
-  if ("int" in el.dataset) return parseInt(el.value, 10);
+  if ("int" in el.dataset) {
+    // Number() rather than parseInt, which reads "1e3" as 1
+    const n = toNumber(el.value);
+    return Number.isFinite(n) ? Math.round(n) : NaN;
+  }
   if ("length" in el.dataset) return toMeters(el.value);
   if (el.type === "number" || el.type === "range") return toNumber(el.value);
   return el.value;
@@ -493,21 +509,33 @@ function tableHeaders() {
 const labelTimers = new WeakMap();
 function flashButtonLabel(btn, text, ms = 1500) {
   if (!btn.dataset.label) btn.dataset.label = btn.textContent;
-  btn.style.minWidth = `${btn.offsetWidth}px`;
-  clearTimeout(labelTimers.get(btn));
+  // Cancel every pending step of an earlier swap, so a quick second click
+  // doesn't flip the label back early or release the width mid-swap.
+  for (const id of labelTimers.get(btn) ?? []) clearTimeout(id);
+  // Hold the width of the wider label so the buttons beside it don't move.
+  if (!btn.style.minWidth) {
+    const original = btn.textContent;
+    btn.textContent = text;
+    const swapped = btn.offsetWidth;
+    btn.textContent = btn.dataset.label;
+    btn.style.minWidth = `${Math.max(swapped, btn.offsetWidth)}px`;
+    btn.textContent = original;
+  }
+  const timers = [];
+  const later = (fn, delay) => timers.push(setTimeout(fn, delay));
+  labelTimers.set(btn, timers);
   btn.classList.add("swapping");
-  setTimeout(() => {
+  later(() => {
     btn.textContent = text;
     btn.classList.remove("swapping");
   }, 100);
-  labelTimers.set(btn, setTimeout(() => {
-    btn.classList.add("swapping");
-    setTimeout(() => {
-      btn.textContent = btn.dataset.label;
-      btn.classList.remove("swapping");
-      btn.style.minWidth = "";
-    }, 100);
-  }, ms));
+  later(() => btn.classList.add("swapping"), ms);
+  later(() => {
+    btn.textContent = btn.dataset.label;
+    btn.classList.remove("swapping");
+    btn.style.minWidth = "";
+    labelTimers.delete(btn);
+  }, ms + 100);
 }
 
 async function copyTable() {
