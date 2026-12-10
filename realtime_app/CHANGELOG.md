@@ -4,7 +4,7 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
-## [Unreleased]
+## [0.11.1] - 2026-12-10
 Bug fixes only. No topology gives a different delay, gain or polarity.
 
 Fixed (both apps):
