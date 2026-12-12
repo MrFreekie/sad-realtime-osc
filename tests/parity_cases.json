@@ -2051,7 +2051,7 @@
     20
    ],
    "kwargs": {},
-   "expected": 7.498761413445483
+   "expected": 1.5012385865545164
   },
   {
    "id": "progressive_virtual_source",
@@ -3521,7 +3521,7 @@
     20
    ],
    "kwargs": {},
-   "expected": 5.055555555555555
+   "expected": 1.9444444444444444
   },
   {
    "id": "taper_onaxis_loss",

@@ -385,8 +385,9 @@ def arc_steering(n: int, spacing_m: float, angle_deg: float, speed_mps: float,
     sub_positions_centered) on top of the arc's own curvature. Positive
     steer_deg makes the higher-numbered elements fire earlier, so the
     beam aims toward the LOWER-numbered end (sub 1), verified by far-field
-    superposition; the minimum-delay element (arc_steered_aim_index) moves
-    the other way, toward the higher-numbered end. The combined profile is
+    superposition; the minimum-delay element moves the other way, toward
+    the higher-numbered end. (The Level taper's peak, arc_steered_aim_index,
+    follows the beam, not the minimum-delay element.) The combined profile is
     then re-zeroed so the earliest element is still 0 ms, since a real
     delay line can't go negative.
 
@@ -737,15 +738,15 @@ def progressive_arc(n: int, spacing_m: float, ratio: float, angle_deg: float, sp
 
 def progressive_aim_index(n: int, spacing_m: float, ratio: float, angle_deg: float, steer_deg: float) -> float:
     """Progressive Arc's version of arc_steered_aim_index: the continuous
-    element index (0..n-1) where the steered virtual circle's normal points
-    along the Steer angle, used to centre the Level taper there. With the
-    steering ramp of _line_arc_delays_s, positive steer moves the
-    minimum-delay point toward the higher-numbered end (as in
-    arc_steered_aim_index), to lateral u* = -R*sin(steer) from the line's
-    centre, clamped to the line's ends and turned into an index by linear
-    interpolation between the real (uneven) positions. Same edge rules as
-    arc_steered_aim_index when there is no curvature. An approximation for
-    the taper only, like arc_steered_aim_index; not a derived optimum."""
+    element index (0..n-1) where the Level taper peaks, on the side the
+    beam is steered toward. Positive steer aims the beam toward sub 1 (the
+    most positive lateral position), so the peak sits at lateral
+    u* = +R*sin(steer) from the line's centre -- the mirror of the
+    minimum-delay point -- clamped to the line's ends and turned into an
+    index by linear interpolation between the real (uneven) positions.
+    Same edge rules as arc_steered_aim_index when there is no curvature.
+    An approximation for the taper only, like arc_steered_aim_index; not a
+    derived optimum."""
     centre_index = (n - 1) / 2.0
     if n <= 1:
         return centre_index
@@ -753,13 +754,13 @@ def progressive_aim_index(n: int, spacing_m: float, ratio: float, angle_deg: flo
     radius = _line_virtual_radius_m(lateral, angle_deg)
     if radius <= 0:
         if steer_deg > 0:
-            return float(n - 1)
-        if steer_deg < 0:
             return 0.0
+        if steer_deg < 0:
+            return float(n - 1)
         return centre_index
     half = math.radians(angle_deg) / 2.0
     phi = max(-half, min(half, math.radians(steer_deg)))
-    target = -radius * math.sin(phi)
+    target = radius * math.sin(phi)
     # lateral runs from most positive (sub 1) down to most negative
     if target >= lateral[0]:
         return 0.0
@@ -1379,13 +1380,14 @@ def steered_window_weights(n: int, window: str, center_index: float,
 
 def arc_steered_aim_index(n: int, angle_deg: float, steer_deg: float) -> float:
     """Continuous element index (0..n-1) of Arc steering's aim point --
-    approximately where the minimum per-element delay falls once
-    steer_deg is applied on top of the arc's own curvature (see
-    arc_steering) -- used to re-center the Level taper window there via
-    steered_window_weights instead of always the array's physical
-    middle. Exact at steer_deg == 0 (returns the physical center,
+    the element on the virtual arc that faces the Steer direction, on the
+    side the beam is steered toward (positive steer aims toward sub 1, so
+    the index moves toward 0; see arc_steering). It is the mirror of where
+    the minimum per-element delay falls. Used to re-center the Level taper
+    window there via steered_window_weights instead of always the array's
+    physical middle. Exact at steer_deg == 0 (returns the physical center,
     (n-1)/2) and at the physical edges (|steer_deg| >= angle_deg/2, where
-    it returns index 0 or n-1 exactly); linear in the angular domain in
+    it returns index n-1 or 0 exactly); linear in the angular domain in
     between, which is a close but not exact match to the true
     (sine-weighted) optimum for a coarsely spaced array -- there's no
     reference to verify an exact formula against, so this is a
@@ -1395,14 +1397,14 @@ def arc_steered_aim_index(n: int, angle_deg: float, steer_deg: float) -> float:
         return center
     if angle_deg <= 0:
         if steer_deg > 0:
-            return float(n - 1)
-        if steer_deg < 0:
             return 0.0
+        if steer_deg < 0:
+            return float(n - 1)
         return center
     d_phi = math.radians(angle_deg) / (n - 1)
     half_angle = math.radians(angle_deg) / 2.0
     phi_star = max(-half_angle, min(half_angle, math.radians(steer_deg)))
-    return center + phi_star / d_phi
+    return center - phi_star / d_phi
 
 
 def level_taper_db(n: int, window: str, max_atten_db: float, center_index: float = None,

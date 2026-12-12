@@ -69,6 +69,13 @@ def _whole_number(value):
     return int(round(float(value)))
 
 
+def _sample_rate_warning(rate):
+    """Load warning for a DSP sample rate that isn't one of the clocks."""
+    if isinstance(rate, (int, float)) and not isinstance(rate, bool) and math.isfinite(rate):
+        return f"Unknown DSP sample rate {rate:g} Hz -- kept current clock."
+    return "DSP sample rate isn't a valid number -- kept current clock."
+
+
 def _clamp_warning(label, problem, value):
     """Human-readable warning for _clamp's `problem`, or None."""
     if problem == "clamped":
@@ -330,7 +337,7 @@ def apply_project_dict(app, data: dict) -> list[str]:
         rate = dsp["sample_rate_hz"]
         match = next((label for label, hz in DSP_CLOCK_RATES.items() if hz == rate), None)
         if match is None:
-            warnings.append(f"Unknown DSP sample rate {rate} Hz -- kept current clock.")
+            warnings.append(_sample_rate_warning(rate))
         else:
             app.dsp_clock.set(match)
 
@@ -493,6 +500,7 @@ def apply_project_dict(app, data: dict) -> list[str]:
     from sad_realtime_osc import MANUAL_GAIN_MIN_DB, MANUAL_GAIN_MAX_DB
     gain_range = (MANUAL_GAIN_MIN_DB, MANUAL_GAIN_MAX_DB)
     clamped_gains = 0
+    bad_cells = 0
     for vars_list, key, clamp_range in (
         (app.manual_x_vars, "x_m", None),
         (app.manual_y_vars, "y_m", None),
@@ -504,8 +512,9 @@ def apply_project_dict(app, data: dict) -> list[str]:
                 try:
                     value = float(values[i])
                 except (TypeError, ValueError):
-                    continue
-                if not math.isfinite(value):
+                    value = math.nan
+                if isinstance(values[i], bool) or not math.isfinite(value):
+                    bad_cells += 1  # the row keeps the 0 set above
                     continue
                 if clamp_range and not clamp_range[0] <= value <= clamp_range[1]:
                     value = max(clamp_range[0], min(clamp_range[1], value))
@@ -514,6 +523,8 @@ def apply_project_dict(app, data: dict) -> list[str]:
     if clamped_gains:
         warnings.append(f"Manual gain trim out of range on {clamped_gains} sub(s) -- clamped to "
                         f"{MANUAL_GAIN_MIN_DB:g}..+{MANUAL_GAIN_MAX_DB:g} dB.")
+    if bad_cells:
+        warnings.append(f"Manual X/Y/gain isn't a valid number in {bad_cells} cell(s) -- set to 0.")
     reversed_values = manual.get("reversed")
     if isinstance(reversed_values, list):
         for i in range(min(n, len(reversed_values))):

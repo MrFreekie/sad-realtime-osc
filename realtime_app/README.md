@@ -780,8 +780,9 @@ For **Arc / Broadside Steering** and the two Arc Hybrids, the taper's
 peak follows the **Steer** angle instead of always sitting at the
 array's physical centre (`arc_steered_aim_index` in `array_math.py`) —
 steering the arc off-axis shifts the least-attenuated element(s) toward
-the steered side and the deepest attenuation toward the far edge, the
-same direction the delay pattern's own zero point moves. At Steer = 0°
+the side the beam is steered to (positive Steer: toward sub 1) and the
+deepest attenuation toward the far edge. That is the opposite end from
+the delay pattern's zero point, which moves away from the beam. At Steer = 0°
 it's exactly the old symmetric window. **Progressive Arc** does the same
 with its own aim point, worked out on its uneven positions
 (`progressive_aim_index`). **Physical Horizontal Array** has no Steer

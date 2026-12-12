@@ -559,7 +559,7 @@ class App(tk.Tk):
         self.topology = tk.StringVar(value=TOPO_ARC)
         cb = ttk.Combobox(frm, textvariable=self.topology, values=TOPOLOGIES, state="readonly", width=26)
         cb.grid(row=0, column=1, columnspan=3, sticky="w", padx=FIELD_PAD_X, pady=FIELD_PAD_Y)
-        cb.bind("<<ComboboxSelected>>", lambda e: self._on_topology_change())
+        cb.bind("<<ComboboxSelected>>", lambda e: self._on_topology_selected())
         # What used to be a permanent wrapped paragraph below the per-sub
         # table (self.note) is now this topology's hover tooltip instead --
         # same _help_icon pattern already used for every other explanatory
@@ -970,7 +970,8 @@ class App(tk.Tk):
                               "that column's trim. For Arc / Broadside Steering, Progressive Arc and the Arc "
                               "Hybrids, the peak follows the Steer angle (arc_steered_aim_index / "
                               "progressive_aim_index) instead of always sitting at "
-                              "the array's physical centre -- 0° Steer keeps it centred as before. Flat Top "
+                              "the array's physical centre: it moves toward the side the beam is steered "
+                              "to (positive Steer = toward sub 1). 0° Steer keeps it centred as before. Flat Top "
                               "is a known exception "
                               "to \"monotonic taper\" — it's an amplitude-accuracy window with a small "
                               "ripple near the edges by design, so it can dip slightly past -max atten "
@@ -1024,7 +1025,7 @@ class App(tk.Tk):
                  "you already have, tracked separately (see the orange note) so clicking again replaces "
                  "its own previous contribution instead of stacking, and Clear removes exactly that "
                  "amount. It's a snapshot: if you change the taper afterwards, click Makeup Gain again "
-                 "to refresh it. Group level is clamped to its -40..+18 dB range. Watch amplifier and "
+                 "to refresh it. Switching topology clears it. Group level is clamped to its -40..+18 dB range. Watch amplifier and "
                  "DSP headroom -- this raises every sub by that amount, including the ones the taper "
                  "attenuated least.")
         self._update_makeup_note()
@@ -2025,7 +2026,7 @@ class App(tk.Tk):
             return
         if self.topology.get() not in ANGLE_TOPOLOGIES:
             self.topology.set(TOPO_ARC)
-            self._on_topology_change()
+            self._on_topology_selected()
         self.angle.set(round(min(arc, 180.0), 1))
         self._on_change()
 
@@ -2595,8 +2596,18 @@ class App(tk.Tk):
         self.table_canvas.configure(height=min(wanted_px, _TABLE_MAX_HEIGHT_PX))
 
     # ------------------------------------------------------------- events --
+    def _on_topology_selected(self):
+        """The user picked a topology. Makeup Gain was worked out for the old
+        topology's taper, so a real switch clears it first (Group level goes
+        back down by the Makeup amount). A project load doesn't come through
+        here: it keeps the file's Makeup."""
+        if self.topology.get() != self._shown_topology:
+            self._clear_makeup_gain()
+        self._on_topology_change()
+
     def _on_topology_change(self):
         topo = self.topology.get()
+        self._shown_topology = topo
         self._apply_topology_visibility(topo)
         self._clamp_count_for_topology(topo)
         self.topology_note_icon.tooltip.text = self._topology_note(topo)

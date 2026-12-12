@@ -214,6 +214,20 @@ ACTIONS = [
                                        S("level_taper.max_atten_db", 12), S("group.level_db", 2)],
      [{"type": "makeup_apply"}, {"type": "makeup_apply"}, {"type": "makeup_clear"}],
      lambda a: (a._apply_makeup_gain(), a._apply_makeup_gain(), a._clear_makeup_gain())),
+    # Switching topology clears Makeup (Group level drops back); re-picking
+    # the same topology and a project load don't.
+    ("makeup then topology switch", [S("array.count", 8), S("level_taper.window", "Hann"),
+                                     S("level_taper.max_atten_db", 10), S("group.level_db", 1)],
+     [{"type": "makeup_apply"}, S("array.topology", "end_fire")],
+     lambda a: (a._apply_makeup_gain(), a.topology.set(desk.TOPO_END_FIRE), a._on_topology_selected())),
+    ("makeup then same topology", [S("array.count", 8), S("level_taper.window", "Hann"),
+                                   S("level_taper.max_atten_db", 10)],
+     [{"type": "makeup_apply"}, S("array.topology", "arc_steering")],
+     lambda a: (a._apply_makeup_gain(), a._on_topology_selected())),
+    ("makeup then set arc from venue", [S("array.topology", "end_fire"), S("array.count", 8),
+                                        S("level_taper.window", "Hann"), S("level_taper.max_atten_db", 10)],
+     [{"type": "makeup_apply"}, {"type": "set_arc_from_venue"}],
+     lambda a: (a._apply_makeup_gain(), a._set_arc_from_venue())),
     ("prealign use", [S("group.delay_ms", 3)],
      [{"type": "prealign_use"}], lambda a: a._use_prealign_delay()),
     ("prealign use + clear", [],
@@ -322,7 +336,8 @@ def main():
                      "prealign": {"contribution_ms": 1e999}},
            "sub_box": {"width_m": float("nan"), "acoustic_center": {"offset_m": -5}},
            "venue": {"length_m": 1e999}, "alignment_wizard": {"mains_delay_ms": float("nan")},
-           "osc": {"port": 99999}}
+           "osc": {"port": 99999}, "dsp": {"sample_rate_hz": float("nan")},
+           "manual": {"x_m": [float("nan"), 1.5, "x"], "y_m": [float("inf"), True, 2.0]}}
     app = desk.App()
     app.withdraw()
     dw = project_io.apply_project_dict(app, copy.deepcopy(bad))

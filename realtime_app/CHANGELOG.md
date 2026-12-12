@@ -4,6 +4,30 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
+## [Unreleased]
+**Level taper with Steer** puts the peak on the other end of the array, so
+gain trims differ from 0.11.1 whenever a taper and a non-zero Steer are both
+in use. Delays and polarity are unchanged.
+
+Changed (both apps):
+- **Level taper peak follows the beam.** On Arc / Broadside Steering,
+  Progressive Arc and the two Arc Hybrids, the least-attenuated subs now sit
+  on the side the beam is steered toward (positive Steer: toward sub 1).
+  Before, the peak went to the minimum-delay end, which is the opposite side
+  from the beam, while the README said "toward the steered side". The code,
+  help text and README now agree.
+- **Switching topology clears Makeup Gain.** The Group level drops back by
+  the Makeup amount, since Makeup was worked out for the old topology's
+  taper. Picking the same topology again, or loading a project, keeps it.
+  "Set arc" from the venue clears it too when it switches topology.
+- **Loading a `.sadrt` file:** a Manual X, Y or gain cell that isn't a valid
+  number (text, NaN, Infinity, true/false) still loads as 0, but now gives a
+  warning saying how many cells. A sample rate that isn't a number says so
+  instead of "Unknown DSP sample rate nan Hz".
+- **Parity cases:** `arc_steered_aim_index` and `progressive_aim_index`
+  moved (each is now the mirror index). No other case moved; total 126.
+  `check_web_model.py` adds three Makeup / topology-switch scenarios.
+
 ## [0.11.1] - 2026-12-10
 Bug fixes only. No topology gives a different delay, gain or polarity.
 

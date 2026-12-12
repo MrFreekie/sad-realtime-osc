@@ -88,7 +88,8 @@ export const HELP = {
     "minimum, shaped by the chosen window (11 sidelobe-control windows; Uniform or 0 dB max atten = flat, no taper). " +
     "For the two Arc Hybrid topologies, the taper is computed across columns, not individual subs -- both the front " +
     "and rear sub in a column get that column's trim. For Arc / Broadside Steering, Progressive Arc and the Arc Hybrids, the peak " +
-    "follows the Steer angle instead of always sitting at the array's physical centre -- 0° Steer keeps it centred. " +
+    "follows the Steer angle instead of always sitting at the array's physical centre: it moves toward the side the " +
+    "beam is steered to (positive Steer = toward sub 1). 0° Steer keeps it centred. " +
     "Flat Top is a known exception to \"monotonic taper\" — it's an amplitude-accuracy window with a small ripple near " +
     "the edges by design, so it can dip slightly past -max atten there; that's correct for Flat Top, not a bug. " +
     "Chebyshev/Taylor replace Max atten with Sidelobe (dB): their gain trim is a literal dB of the window's own " +
@@ -113,7 +114,7 @@ export const HELP = {
     "Adds a gain correction to Group level equal to the on-axis taper cost shown above, to win back the forward level " +
     "the taper gave up. Added on top of whatever Group level you already have, tracked separately (see the orange " +
     "note) so clicking again replaces its own previous contribution instead of stacking, and Clear removes exactly " +
-    "that amount. It's a snapshot: if you change the taper afterwards, click Makeup Gain again to refresh it. Group " +
+    "that amount. It's a snapshot: if you change the taper afterwards, click Makeup Gain again to refresh it. Switching topology clears it. Group " +
     "level is clamped to its -40..+18 dB range. Watch amplifier and DSP headroom -- this raises every sub by that " +
     "amount, including the ones the taper attenuated least.",
 

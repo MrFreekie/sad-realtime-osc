@@ -241,6 +241,17 @@ def _sync_null_angle_from_alpha(state):
         state["ui"]["null_angle_deg"] = round(angle, 1)
 
 
+def _clear_makeup(state):
+    """sad_realtime_osc._clear_makeup_gain."""
+    _drop_stale_makeup(state)
+    group = state["group"]
+    if group["makeup_db"] != 0.0:
+        target = round(group["level_db"] - group["makeup_db"], 2) + 0.0
+        group["level_db"] = target
+        group["makeup_db"] = 0.0
+        state["ui"]["makeup_group_level"] = target
+
+
 def _drop_stale_makeup(state):
     """sad_realtime_osc._drop_stale_makeup."""
     group = state["group"]
@@ -407,8 +418,10 @@ def apply_action(state, action):
             count = int(value)
             arr["count"] = max(1, min(_max_count(arr["topology"]), count))
             _resize_manual(state, _rows_for(arr["topology"], arr["count"]))
-        elif path == "array.topology":
+        elif path == "array.topology":  # _on_topology_selected
             if value in TOPOLOGY_LABELS:
+                if value != arr["topology"]:
+                    _clear_makeup(state)
                 arr["topology"] = value
                 _on_topology_change(state)
         elif path == "array.shape":
@@ -489,14 +502,8 @@ def apply_action(state, action):
             group["makeup_db"] = target - base
             state["ui"]["makeup_group_level"] = target
 
-    elif kind == "makeup_clear":  # _clear_makeup_gain
-        _drop_stale_makeup(state)
-        group = state["group"]
-        if group["makeup_db"] != 0.0:
-            target = round(group["level_db"] - group["makeup_db"], 2) + 0.0
-            group["level_db"] = target
-            group["makeup_db"] = 0.0
-            state["ui"]["makeup_group_level"] = target
+    elif kind == "makeup_clear":
+        _clear_makeup(state)
 
     elif kind == "prealign_main":  # _on_prealign_main_change
         state["ui"]["prealign_main"] = action["value"]
@@ -549,6 +556,7 @@ def apply_action(state, action):
             arc = am.angle_from_far_ellipse(far)
         if arc is not None:
             if arr["topology"] not in ANGLE_TOPOLOGIES:
+                _clear_makeup(state)
                 arr["topology"] = ARC
                 _on_topology_change(state)
             arr["angle_deg"] = round(min(arc, 180.0), 1)
@@ -1064,6 +1072,13 @@ def _whole_number(value):
     return int(round(float(value)))
 
 
+def _sample_rate_warning(rate):
+    """project_io._sample_rate_warning."""
+    if isinstance(rate, (int, float)) and not isinstance(rate, bool) and math.isfinite(rate):
+        return f"Unknown DSP sample rate {rate:g} Hz -- kept current clock."
+    return "DSP sample rate isn't a valid number -- kept current clock."
+
+
 def _clamp_warning(label, problem, value):
     if problem == "clamped":
         return f"{label} out of range -- clamped to {value}."
@@ -1174,7 +1189,7 @@ def from_project(state, data):
         if rate in DSP_CLOCK_RATES.values() and not isinstance(rate, bool):
             s["dsp"]["sample_rate_hz"] = int(rate)
         else:
-            warnings.append(f"Unknown DSP sample rate {rate} Hz -- kept current clock.")
+            warnings.append(_sample_rate_warning(rate))
 
     env_in, env = section("environment"), s["environment"]
     for key, lo, hi in (("temp_c", -50.0, 60.0), ("humidity_pct", 0.0, 100.0), ("altitude_m", 0.0, 9000.0)):
@@ -1302,6 +1317,7 @@ def from_project(state, data):
     rows = len(s["manual"]["x_m"])
     s["manual"] = {"x_m": [0.0] * rows, "y_m": [0.0] * rows, "gain_db": [0.0] * rows, "reversed": [False] * rows}
     clamped_gains = 0
+    bad_cells = 0
     for key in ("x_m", "y_m", "gain_db"):
         values = manual_in.get(key)
         if isinstance(values, list):
@@ -1309,8 +1325,9 @@ def from_project(state, data):
                 try:
                     value = float(values[i])
                 except (TypeError, ValueError):
-                    continue
-                if not math.isfinite(value):
+                    value = math.nan
+                if isinstance(values[i], bool) or not math.isfinite(value):
+                    bad_cells += 1  # the row keeps its 0
                     continue
                 if key == "gain_db" and not MANUAL_GAIN_MIN_DB <= value <= MANUAL_GAIN_MAX_DB:
                     value = max(MANUAL_GAIN_MIN_DB, min(MANUAL_GAIN_MAX_DB, value))
@@ -1319,6 +1336,8 @@ def from_project(state, data):
     if clamped_gains:
         warnings.append(f"Manual gain trim out of range on {clamped_gains} sub(s) -- clamped to "
                         f"{MANUAL_GAIN_MIN_DB:g}..+{MANUAL_GAIN_MAX_DB:g} dB.")
+    if bad_cells:
+        warnings.append(f"Manual X/Y/gain isn't a valid number in {bad_cells} cell(s) -- set to 0.")
     rev = manual_in.get("reversed")
     if isinstance(rev, list):
         for i in range(min(rows, len(rev))):
