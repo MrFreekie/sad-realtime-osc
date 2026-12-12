@@ -4,7 +4,7 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-12
 **Level taper with Steer** puts the peak on the other end of the array, so
 gain trims differ from 0.11.1 whenever a taper and a non-zero Steer are both
 in use. Delays and polarity are unchanged.
