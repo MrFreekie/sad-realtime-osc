@@ -1050,7 +1050,7 @@ def to_project(state):
 def _clamp(value, lo, hi, default):
     try:
         value = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default, "invalid"
     if not math.isfinite(value):
         return default, "invalid"
@@ -1074,7 +1074,12 @@ def _whole_number(value):
 
 def _sample_rate_warning(rate):
     """project_io._sample_rate_warning."""
-    if isinstance(rate, (int, float)) and not isinstance(rate, bool) and math.isfinite(rate):
+    try:
+        finite = (isinstance(rate, (int, float)) and not isinstance(rate, bool)
+                  and math.isfinite(rate))
+    except OverflowError:  # an integer too big for a float
+        finite = False
+    if finite:
         return f"Unknown DSP sample rate {rate:g} Hz -- kept current clock."
     return "DSP sample rate isn't a valid number -- kept current clock."
 
@@ -1324,7 +1329,7 @@ def from_project(state, data):
             for i in range(min(rows, len(values))):
                 try:
                     value = float(values[i])
-                except (TypeError, ValueError):
+                except (TypeError, ValueError, OverflowError):
                     value = math.nan
                 if isinstance(values[i], bool) or not math.isfinite(value):
                     bad_cells += 1  # the row keeps its 0
@@ -1374,6 +1379,6 @@ def load(state_json, file_text):
     try:
         data = json.loads(file_text)
         state, warnings = from_project(json.loads(state_json), data)
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, OverflowError) as e:
         return json.dumps({"error": f"Couldn't read project file: {e}"})
     return _response(state, {"warnings": warnings})

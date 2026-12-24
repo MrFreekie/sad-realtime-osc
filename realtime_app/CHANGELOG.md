@@ -4,6 +4,19 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
+## [Unreleased]
+Fixed (both apps):
+- **Loading a `.sadrt` file** with a whole number too big to turn into a
+  decimal (hundreds of digits, only possible by hand-editing) crashed the
+  load. It is now handled like any other invalid number, with a load
+  warning.
+- **Desktop: a load that fails partway** now puts the previous settings
+  back. Before, it said the settings were left unchanged when some had
+  already been replaced from the file. (The web app was not affected: it
+  only applies a file once the whole file has been read.)
+- `check_web_model.py` adds a huge-integer file scenario. No parity case
+  moved.
+
 ## [0.12.0] - 2026-12-12
 **Level taper with Steer** puts the peak on the other end of the array, so
 gain trims differ from 0.11.1 whenever a taper and a non-zero Steer are both

@@ -348,7 +348,28 @@ def main():
     compare_views("non-finite file", app, state)
     app.destroy()
 
-    total = len(SETTINGS) + len(ACTIONS) + 3
+    # 5. Integers too big for a float (json reads 1e400 written out as an int)
+    def huge(node):
+        if isinstance(node, dict):
+            return {k: huge(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [huge(v) for v in node]
+        if isinstance(node, (int, float)) and not isinstance(node, bool):
+            return 10 ** 400
+        return node
+    app = desk.App()
+    app.withdraw()
+    big = huge(project_io.build_project_dict(app))
+    big["schema_version"] = 1
+    dw = project_io.apply_project_dict(app, copy.deepcopy(big))
+    state, ww = model.from_project(base, copy.deepcopy(big))
+    check("huge-integer file", "warnings", dw, ww)
+    check("huge-integer file", ".sadrt contents", comparable(project_io.build_project_dict(app)),
+          comparable(model.to_project(state)))
+    compare_views("huge-integer file", app, state)
+    app.destroy()
+
+    total = len(SETTINGS) + len(ACTIONS) + 4
     if failures:
         print("\n".join(failures[:60]))
         if len(failures) > 60:

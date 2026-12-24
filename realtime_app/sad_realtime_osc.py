@@ -535,13 +535,32 @@ class App(tk.Tk):
         except (OSError, ValueError) as e:
             messagebox.showerror("Load failed", f"Couldn't read project file:\n{e}")
             return
+        # Applying a file sets the controls one section at a time, so a failure
+        # partway would leave a mix of old and new settings. Keep a snapshot
+        # and put it back if that happens.
+        try:
+            snapshot = project_io.build_project_dict(self)
+        except Exception:
+            snapshot = None  # a field is blank or not a number; nothing to restore
         try:
             warnings = project_io.apply_project_dict(self, data)
         except Exception as e:
+            restored = False
+            if snapshot is not None:
+                try:
+                    project_io.apply_project_dict(self, snapshot)
+                    restored = True
+                except Exception:
+                    pass
+            if restored:
+                outcome = ("The previous settings were put back. "
+                           "Live send is off; turn it on again if you need it.")
+            else:
+                outcome = ("The load stopped partway, so some settings may come "
+                           "from the file. Check them before sending.")
             messagebox.showerror(
                 "Load failed",
-                f"Project file was read but couldn't be applied:\n{e}\n\n"
-                "The app's current settings were left unchanged.")
+                f"Project file was read but couldn't be applied:\n{e}\n\n{outcome}")
             return
         self.project_path = path
         self.project_status_var.set(f"loaded: {os.path.basename(path)}")
