@@ -9,8 +9,9 @@
 __pycache__/
 *.pyc
 
-# Local Claude Code settings (personal permissions)
-.claude/settings.local.json
+# Claude Code notes, agents and settings (kept local, never published)
+CLAUDE.md
+.claude/
 
 # Saved projects from testing
 *.sadrt
