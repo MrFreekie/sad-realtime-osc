@@ -637,7 +637,11 @@ setupHelp();
 bindEvents();
 new ResizeObserver(() => renderLayout()).observe($("layout-plot"));
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Service worker not registered:", e));
+  // web/sw.js caches the app; ../sw.js makes the short address (the site
+  // root) redirect here offline.
+  for (const script of ["sw.js", "../sw.js"]) {
+    navigator.serviceWorker.register(script).catch((e) => console.warn(`Service worker ${script} not registered:`, e));
+  }
 }
 
 initEngine({ onStatus: (m) => setStatus(m) })

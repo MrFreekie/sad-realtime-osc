@@ -1,8 +1,11 @@
 // Service worker: makes the app work offline at venues after one online visit.
+// (../sw.js covers the short address, which redirects here.)
 //
 // - App files (this site): network first, so an online visit always gets
 //   the latest version; falls back to the cached copy when offline or when
-//   the network takes longer than NETWORK_TIMEOUT_MS (flaky venue Wi-Fi).
+//   the network takes longer than NETWORK_TIMEOUT_MS to deliver the whole
+//   file (flaky venue Wi-Fi). After a timeout, cached copies are used
+//   straight away for SKIP_NETWORK_MS.
 //   Requests use cache: "no-cache", so the browser's own HTTP cache always
 //   asks the server whether a file changed (a cheap 304 if not). Without
 //   it, a copy the HTTP cache still thinks is fresh (GitHub Pages allows
@@ -19,6 +22,7 @@ const PYODIDE_BASE = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/
 const APP_CACHE = `sadrt-app-v${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sadrt-pyodide-${PYODIDE_VERSION}`;
 const NETWORK_TIMEOUT_MS = 4000;
+const SKIP_NETWORK_MS = 30000;
 
 // Paths relative to this file (web/). ../ reaches the shared Python files.
 const APP_FILES = [
@@ -78,19 +82,36 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+// While Date.now() is below this, the network has just timed out: use cached
+// copies without trying it, so one page load waits for one timeout, not one
+// per loading step (page, scripts, imports, Python files).
+let skipNetworkUntil = 0;
+
 async function networkFirst(request) {
   const cache = await caches.open(APP_CACHE);
+  const cached = await cache.match(request, { ignoreSearch: true });
+  if (cached && Date.now() < skipNetworkUntil) return cached;
+
+  const abort = new AbortController();
+  // With no cached copy to fall back on, let a slow network take its time.
+  const timer = cached && setTimeout(() => {
+    skipNetworkUntil = Date.now() + SKIP_NETWORK_MS;
+    abort.abort();
+  }, NETWORK_TIMEOUT_MS);
   try {
-    const response = await Promise.race([
-      fetch(request, { cache: "no-cache" }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), NETWORK_TIMEOUT_MS)),
-    ]);
-    if (response.ok) cache.put(request, response.clone());
+    const response = await fetch(request, { cache: "no-cache", signal: abort.signal });
+    if (response.ok) {
+      // Wait for the whole file, not just the headers: flaky Wi-Fi can
+      // stall partway through, and the timeout has to cover that too.
+      await response.clone().arrayBuffer();
+      cache.put(request, response.clone());
+    }
     return response;
   } catch (e) {
-    const cached = await cache.match(request, { ignoreSearch: true });
     if (cached) return cached;
     throw e;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

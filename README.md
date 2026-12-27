@@ -30,13 +30,15 @@ Project files (`.sadrt`) open in either app.
 ## Checks
 
 Every push runs [`.github/workflows/pages.yml`](.github/workflows/pages.yml),
-which does three things:
+which does four things:
 
 1. It runs 126 snapshot cases through the math in desktop Python and again
    in Pyodide, the Python build the web app uses.
 2. It runs the desktop app without a screen beside the web app's logic and
    checks that every readout and saved file matches.
-3. If the checks pass on `master`, it publishes the web app.
+3. It opens the web app once in Chromium, cuts the network, and checks that
+   the app still opens and passes the 126 cases.
+4. If the checks pass on `master`, it publishes the web app.
 
 To run the same checks locally:
 
