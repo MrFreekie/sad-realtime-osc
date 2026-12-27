@@ -15,7 +15,11 @@ Fixed (web app):
 - **Venue Wi-Fi that stalls partway through a file** left the app stuck on
   loading. It now falls back to the saved copy after 4 seconds, as it
   already did when the network didn't answer at all.
-- New `tests/check_offline.mjs` checks both in Chromium on every push.
+- **Opening on Wi-Fi that's connected but dead** took about 17 seconds,
+  because every loading step waited out the 4 seconds. Now only the first
+  one does, and the app opens in about 6. For 30 seconds after that it uses
+  the saved copy without trying the network.
+- New `tests/check_offline.mjs` checks all three in Chromium on every push.
 
 ## [0.12.1] - 2026-12-25
 Bug fixes only. No topology gives a different delay, gain or polarity.

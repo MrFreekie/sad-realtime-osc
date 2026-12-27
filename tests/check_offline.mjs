@@ -22,6 +22,9 @@ import { PYODIDE_BASE, PYODIDE_VERSION } from "../web/js/engine.js";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SITE = "/sad-realtime-osc/";
 const LOAD_TIMEOUT_MS = 30000;
+// One 4 s network timeout plus loading, with room for a slow CI machine.
+// Waiting out the timeout at every loading step takes 16 s or more.
+const STALLED_OPEN_MS = 10000;
 
 const prefix = process.argv[2];
 if (!prefix) {
@@ -119,10 +122,13 @@ try {
 
   network = "stalled";
   context = await openBrowser(profile);
-  await check("stalled Wi-Fi: the app page still opens", async () => {
+  await check(`stalled Wi-Fi: the app page opens within ${STALLED_OPEN_MS / 1000} s`, async () => {
     const page = await context.newPage();
+    const t0 = performance.now();
     await page.goto(`${site.url}web/`, { waitUntil: "commit" });
     await waitReady(page);
+    const ms = performance.now() - t0;
+    if (ms > STALLED_OPEN_MS) throw new Error(`took ${(ms / 1000).toFixed(1)} s`);
   });
   await context.close();
 
