@@ -4,6 +4,19 @@ All notable changes to S.A.D. Realtime (desktop and web) are logged here.
 Bump `__version__` in [shared/version.py](../shared/version.py) alongside
 each entry.
 
+## [0.12.2] - 2026-12-27
+Web app offline fixes only. No topology gives a different delay, gain or
+polarity.
+
+Fixed (web app):
+- **The short address didn't open offline.** Only the `web/` address did.
+  Now https://mrfreekie.github.io/sad-realtime-osc/ also opens with no
+  network, after one online visit on this version.
+- **Venue Wi-Fi that stalls partway through a file** left the app stuck on
+  loading. It now falls back to the saved copy after 4 seconds, as it
+  already did when the network didn't answer at all.
+- New `tests/check_offline.mjs` checks both in Chromium on every push.
+
 ## [0.12.1] - 2026-12-25
 Bug fixes only. No topology gives a different delay, gain or polarity.
 

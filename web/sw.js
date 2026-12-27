@@ -1,8 +1,10 @@
 // Service worker: makes the app work offline at venues after one online visit.
+// (../sw.js covers the short address, which redirects here.)
 //
 // - App files (this site): network first, so an online visit always gets
 //   the latest version; falls back to the cached copy when offline or when
-//   the network takes longer than NETWORK_TIMEOUT_MS (flaky venue Wi-Fi).
+//   the network takes longer than NETWORK_TIMEOUT_MS to deliver the whole
+//   file (flaky venue Wi-Fi).
 //   Requests use cache: "no-cache", so the browser's own HTTP cache always
 //   asks the server whether a file changed (a cheap 304 if not). Without
 //   it, a copy the HTTP cache still thinks is fresh (GitHub Pages allows
@@ -80,17 +82,24 @@ self.addEventListener("activate", (event) => {
 
 async function networkFirst(request) {
   const cache = await caches.open(APP_CACHE);
+  const network = (async () => {
+    const response = await fetch(request, { cache: "no-cache" });
+    if (response.ok) {
+      // Wait for the whole file, not just the headers: flaky Wi-Fi can
+      // stall partway through, and the timeout has to cover that too.
+      await response.clone().arrayBuffer();
+      cache.put(request, response.clone());
+    }
+    return response;
+  })();
   try {
-    const response = await Promise.race([
-      fetch(request, { cache: "no-cache" }),
+    return await Promise.race([
+      network,
       new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), NETWORK_TIMEOUT_MS)),
     ]);
-    if (response.ok) cache.put(request, response.clone());
-    return response;
-  } catch (e) {
-    const cached = await cache.match(request, { ignoreSearch: true });
-    if (cached) return cached;
-    throw e;
+  } catch {
+    // No cached copy to fall back on: a slow network is still better than none.
+    return (await cache.match(request, { ignoreSearch: true })) ?? network;
   }
 }
 
